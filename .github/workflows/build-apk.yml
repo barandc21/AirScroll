@@ -1,0 +1,30 @@
+name: Build AirScroll
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - name: Download Hand Landmarker
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task --fail --retry 3
+          echo "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1  app/src/main/assets/hand_landmarker.task" | sha256sum -c -
+      - run: gradle assembleDebug
+      - run: gradle testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirScroll-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

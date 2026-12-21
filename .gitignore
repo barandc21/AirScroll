@@ -1,0 +1,12 @@
+.gradle/
+**/build/
+.idea/
+local.properties
+*.iml
+*.task
+*.jar
+*.apk
+*.aab
+*.jks
+*.keystore
+*.png
