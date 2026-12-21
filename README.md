@@ -1,8 +1,8 @@
-# AirScroll v1.1
+# AirScroll v2.0
 
 Android 8.0+ • Kotlin • com.airscroll.app
 
-AirScroll maps fast vertical hand movements to accessibility swipes. The camera runs in a foreground service started from the visible dashboard. Processing stays on the device. The app requests no Internet permission, saves no camera images, and uses accessibility window access to read only the root package name. It does not inspect child nodes or screen text.
+AirScroll uses hand gestures to control a pointer, click, scroll and navigate. The camera runs in a foreground service started from the visible dashboard. Processing stays on the device. The app requests no Internet permission, saves no camera images, and uses accessibility window access to read only the root package name. It does not inspect child nodes or screen text.
 
 ## Build on GitHub
 
@@ -26,16 +26,30 @@ The APK is written to app/build/outputs/apk/debug/app-debug.apk. Keep downloaded
 
 1. Open AirScroll and grant **Kamera İzni**. Enable **Erişilebilirlik Servisi** for AirScroll in Android settings. This lets AirScroll issue touch gestures. Enable it only if you trust the build.
 2. Allow **Bildirim İzni** to see pause, resume and stop controls. Battery optimization exemption is optional. **Pil Optimizasyonu Kapat** opens Android’s optimization list.
-3. Return to AirScroll and tap **Servisi Başlat**. Keep your hand in view and check **El algılandı mı** and **Anlık FPS**. A quick upward movement should show **Yukarı ↑** without scrolling the dashboard under the default filter.
-4. Open Reels, TikTok or Shorts. Flick your palm upward in under 420 ms. Start with about a tenth of the frame height. Lower it during the 1.3 second cooldown. After the cooldown, try a downward motion. **Yönü Ters Çevir** swaps the output directions. **Titreşim Geri Bildirimi** enables a 35 ms tick when Android accepts the swipe. A tick does not guarantee the video changed.
-5. Try **Duraklat** from the notification and confirm the camera indicator clears. Use **Devam Et** to resume or **Durdur** to stop. Disable the accessibility service in Android settings when no longer needed.
+3. Choose **Otomatik**, **İmleç** or **Kaydırma** and tap **Servisi Başlat**. Verify the live delegate, FPS, active package and hand indicator. Try the cursor on a harmless screen before switching apps. The accessibility overlay passes touches through.
+4. Use **Duraklat** in the notification to release the camera. **Devam Et** starts it again. **Durdur** ends the session. Disable accessibility access in Android settings when no longer needed.
 
-The filter matches the whole Instagram, TikTok or YouTube package, including other screens within those apps. Instagram Lite and TikTok Lite are included. At dispatch, AirScroll checks the active application window, then the active root, then the last known application. It ignores System UI and enabled keyboards. The last package can be stale if both live queries fail. **Ön plandaki uygulama** shows the detected package, usually com.airscroll.app while the dashboard itself is active. Turning it off permits swipes in any app. Pause before using sensitive screens. No hands-free start after reboot is attempted.
+## Modes and gestures
 
-## Implementation
+Automatic mode selects scrolling throughout the supported Instagram, TikTok and YouTube packages, including Lite variants. All other apps use the cursor. Cursor mode works everywhere. Scroll mode obeys the package filter switch. Package checks use the active application window, active root and last observed app in that order. The cached result can be stale during overlays or split screen.
 
-The analyzer samples at least 62 ms apart, rotates frames for display orientation, and tracks the mean of landmarks 0, 5, 9 and 17. A flick must travel vertically more than 1.15 times its horizontal movement within 420 ms. Either the image-height threshold or the palm-length threshold can trigger a swipe. Palm length averages the wrist-to-middle-knuckle distances at the start and end of the motion.
+| Gesture | Result |
+| --- | --- |
+| Vertical palm flick in scroll mode | Next or previous video |
+| Point with the index finger | Move the mirrored cursor. The central 68% maps to the whole screen |
+| Pinch thumb and index, then release | Tap the anchored position |
+| Hold the pinch for 550 ms | Long press once |
+| Extend index and middle, curl ring and pinky, then flick | Scroll in cursor mode |
+| Hold a fist for 700 ms | Back |
+| Extend index, middle and ring for 800 ms | Home |
+| Hold a steady open hand for 1100 ms in either mode | Sleep or wake. Release before repeating |
 
-Move **Hassasiyet** right for easier detection. Levels 1 through 16 reduce the screen threshold from 20% to 5% and the palm threshold from 1.4 to 0.55 palm lengths. The default is level 12 (9%). Previously saved thresholds are halved on upgrade to preserve the old default at the new level. CameraX negotiates the closest supported size to 480 × 360. Actual analysis speed depends on hardware and lighting.
+Sleep blocks actions while keeping the front camera active for wake detection. Change pose to cancel a charging action. Haptics indicate Android accepted the command. The receiving app determines the actual effect.
 
-GestureEventBus carries transient commands without replay. ServiceState holds the latest dashboard values. Extend GestureCommand and the exhaustive dispatch and display branches for new commands. Test the tracker independently with testDebugUnitTest.
+Higher **Hassasiyet** reduces the required flick distance. Increase **İmleç Yumuşatma** for steadier pointing or decrease it for quicker tracking. **Yatay Yönü Ters Çevir** changes cursor mirroring. The badge and sleep gesture can be disabled independently.
+
+## Performance and device checks
+
+CameraX requests 320 × 240 RGBA, keeps the latest frame and negotiates the actual resolution. MediaPipe tries GPU first and falls back to CPU on initialization failure. The analyzer reuses its bitmap, image wrapper, rotation options, landmark coordinates and motion samples. It accepts one inference at a time and spaces submissions at least 30 ms apart. CameraX and MediaPipe can still allocate internal buffers and result objects. Hardware, lighting and thermal limits determine actual throughput.
+
+Test on a physical phone in portrait and landscape. Check for no input with an empty frame, partial hand, abrupt jump or cancelled hold. Verify that a hand returning after loss needs three valid frames, the cursor disappears after 1.5 seconds, sleep blocks clicks and navigation, and the camera indicator clears on pause. Compare the live frame rate and Android Studio allocation profile on both delegate paths.

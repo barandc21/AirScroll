@@ -64,6 +64,31 @@ class MainActivity : AppCompatActivity() {
                     else -> CameraGestureService.start(this@MainActivity)
                 }
             }
+            modes.check(when (prefs.mode) {
+                Mode.AUTO -> R.id.autoMode
+                Mode.CURSOR -> R.id.cursorMode
+                Mode.SCROLL -> R.id.scrollMode
+            })
+            modes.addOnButtonCheckedListener { _, id, checked ->
+                if (checked) {
+                    prefs.mode = when (id) {
+                        R.id.cursorMode -> Mode.CURSOR
+                        R.id.scrollMode -> Mode.SCROLL
+                        else -> Mode.AUTO
+                    }
+                    filter.isEnabled = prefs.mode == Mode.SCROLL
+                    render(GestureEventBus.state.value)
+                }
+            }
+            smoothing.value = prefs.smoothing
+            smoothing.addOnChangeListener { _, value, _ -> prefs.smoothing = value }
+            invertX.isChecked = prefs.invertX
+            invertX.setOnCheckedChangeListener { _, enabled -> prefs.invertX = enabled }
+            badge.isChecked = prefs.showBadge
+            badge.setOnCheckedChangeListener { _, enabled -> prefs.showBadge = enabled }
+            handSleep.isChecked = prefs.handSleep
+            handSleep.setOnCheckedChangeListener { _, enabled -> prefs.handSleep = enabled }
+            filter.isEnabled = prefs.mode == Mode.SCROLL
             filter.isChecked = prefs.isTargetAppFilterEnabled
             filter.setOnCheckedChangeListener { _, checked -> prefs.isTargetAppFilterEnabled = checked }
             invert.isChecked = prefs.invertDirection
@@ -142,7 +167,19 @@ class MainActivity : AppCompatActivity() {
         })
         handValue.setText(if (state.handDetected) R.string.yes else R.string.no)
         fpsValue.text = getString(R.string.live_fps, state.fps.toDouble())
+        processorValue.text = state.delegate ?: getString(R.string.none)
+        modeValue.setText(when {
+            state.sleeping -> R.string.sleep_action
+            !state.running && prefs.mode == Mode.AUTO -> R.string.auto_mode
+            prefs.effectiveMode(state.activePackage) == Mode.CURSOR -> R.string.cursor_mode
+            else -> R.string.scroll_mode
+        })
         lastValue.setText(when (state.lastGesture) {
+            is GestureCommand.Tap -> R.string.tap_action
+            is GestureCommand.LongPress -> R.string.long_action
+            GestureCommand.GlobalBack -> R.string.back_action
+            GestureCommand.GlobalHome -> R.string.home_action
+            GestureCommand.ToggleSleep -> if (state.sleeping) R.string.sleep_action else R.string.wake_action
             GestureCommand.SwipeNext -> R.string.up
             GestureCommand.SwipePrevious -> R.string.down
             null -> R.string.none

@@ -10,8 +10,8 @@ android {
         applicationId = "com.airscroll.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "2.0"
         // Only package architectures supplied by Tasks Vision 0.10.14.
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86") }
     }

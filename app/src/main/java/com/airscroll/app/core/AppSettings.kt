@@ -5,6 +5,31 @@ import android.content.Context
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("gestures", Context.MODE_PRIVATE)
 
+    var mode: Mode
+        get() = Mode.valueOf(prefs.getString("mode", null) ?: "AUTO")
+        set(value) = prefs.edit().putString("mode", value.name).apply()
+
+    var smoothing: Float
+        get() = prefs.getFloat("smoothing", 50f).coerceIn(0f, 100f)
+        set(value) = prefs.edit().putFloat("smoothing", value.coerceIn(0f, 100f)).apply()
+
+    var invertX: Boolean
+        get() = prefs.getBoolean("invertX", false)
+        set(value) = prefs.edit().putBoolean("invertX", value).apply()
+
+    var showBadge: Boolean
+        get() = prefs.getBoolean("badge", true)
+        set(value) = prefs.edit().putBoolean("badge", value).apply()
+
+    var handSleep: Boolean
+        get() = prefs.getBoolean("sleep", true)
+        set(value) = prefs.edit().putBoolean("sleep", value).apply()
+
+    fun effectiveMode(pkg: String?): Mode = when (val selected = mode) {
+        Mode.AUTO -> if (pkg in targets) Mode.SCROLL else Mode.CURSOR
+        else -> selected
+    }
+
     var isTargetAppFilterEnabled: Boolean
         get() = prefs.getBoolean("filter", true)
         set(value) = prefs.edit().putBoolean("filter", value).apply()

@@ -14,6 +14,7 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.airscroll.app.core.AppSettings
+import com.airscroll.app.core.Mode
 import com.airscroll.app.core.GestureCommand
 import com.airscroll.app.core.GestureEventBus
 import kotlinx.coroutines.*
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.update
 class ScrollAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collector: Job? = null
+    private val overlay by lazy { CursorOverlayManager(this) }
     private var keyboards = emptySet<String>()
     private val foreground = ForegroundResolver { keyboards }
 
@@ -67,14 +69,30 @@ class ScrollAccessibilityService : AccessibilityService() {
         resolveForeground()
         collector?.cancel()
         collector = scope.launch {
-            GestureEventBus.commands.collect { command ->
+            launch {
+                GestureEventBus.state.collect { overlay.update(it, settings.showBadge) }
+            }
+            GestureEventBus.commands.collect { action ->
                 val state = GestureEventBus.state.value
-                if (state.running && !state.paused && settings.allows(resolveForeground())) {
-                    val accepted = when (command) {
-                        GestureCommand.SwipeNext -> swipe(!settings.invertDirection)
-                        GestureCommand.SwipePrevious -> swipe(settings.invertDirection)
-                    }
-                    if (accepted && settings.hapticsEnabled) tick()
+                if (!state.running || state.paused || state.sleeping) return@collect
+                val pkg = resolveForeground()
+                val mode = settings.effectiveMode(pkg)
+                // Never let a queued pointer action land in a different application.
+                if (mode != action.mode || (mode == Mode.CURSOR && action.packageName != pkg)) return@collect
+                if (mode == Mode.SCROLL && !settings.allows(pkg)) return@collect
+                val command = action.command
+                val accepted = when (command) {
+                    GestureCommand.SwipeNext -> swipe(!settings.invertDirection)
+                    GestureCommand.SwipePrevious -> swipe(settings.invertDirection)
+                    is GestureCommand.Tap -> press(command.x, command.y, 60L)
+                    is GestureCommand.LongPress -> press(command.x, command.y, 650L)
+                    GestureCommand.GlobalBack -> performGlobalAction(GLOBAL_ACTION_BACK)
+                    GestureCommand.GlobalHome -> performGlobalAction(GLOBAL_ACTION_HOME)
+                    GestureCommand.ToggleSleep -> false
+                }
+                if (accepted) {
+                    if (command is GestureCommand.Tap || command is GestureCommand.LongPress) overlay.flash()
+                    if (settings.hapticsEnabled) tick()
                 }
             }
         }
@@ -95,18 +113,29 @@ class ScrollAccessibilityService : AccessibilityService() {
         } else {
             getSystemService(Vibrator::class.java)
         }
-        if (vibrator.hasVibrator()) vibrator.vibrate(VibrationEffect.createOneShot(35L, 65))
+        if (vibrator.hasVibrator()) vibrator.vibrate(VibrationEffect.createOneShot(30L, 65))
     }
 
     @Suppress("DEPRECATION")
-    private fun swipe(up: Boolean): Boolean {
+    private fun screenSize(): Pair<Int, Int> {
         val wm = getSystemService(WindowManager::class.java)
-        val (width, height) = if (Build.VERSION.SDK_INT >= 30) {
+        return if (Build.VERSION.SDK_INT >= 30) {
             wm.currentWindowMetrics.bounds.let { it.width() to it.height() }
         } else {
             DisplayMetrics().apply { wm.defaultDisplay.getRealMetrics(this) }
                 .let { it.widthPixels to it.heightPixels }
         }
+    }
+
+    private fun press(x: Float, y: Float, duration: Long): Boolean {
+        val (width, height) = screenSize()
+        val path = Path().apply { moveTo(x * (width - 1), y * (height - 1)) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    private fun swipe(up: Boolean): Boolean {
+        val (width, height) = screenSize()
         val path = Path().apply {
             moveTo(width * .5f, height * if (up) .78f else .22f)
             lineTo(width * .5f, height * if (up) .22f else .78f)
@@ -119,6 +148,7 @@ class ScrollAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         scope.cancel()
+        overlay.detach()
         GestureEventBus.state.update { it.copy(connected = false, activePackage = null) }
         super.onDestroy()
     }

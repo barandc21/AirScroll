@@ -7,6 +7,25 @@
             app:drawableStartCompat="@drawable/ic_hand" app:drawableTint="#006C53"
             android:drawablePadding="8dp" android:gravity="center_vertical"/>
                 <TextView style="@style/Hint" android:text="@string/intro"/>
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/modes" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" app:selectionRequired="true" app:singleSelection="true">
+            <com.google.android.material.button.MaterialButton
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:id="@+id/autoMode" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:paddingHorizontal="2dp"
+                android:text="@string/auto_mode"/>
+            <com.google.android.material.button.MaterialButton
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:id="@+id/cursorMode" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:paddingHorizontal="2dp"
+                android:text="@string/cursor_mode"/>
+            <com.google.android.material.button.MaterialButton
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:id="@+id/scrollMode" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:paddingHorizontal="2dp"
+                android:text="@string/scroll_mode"/>
+        </com.google.android.material.button.MaterialButtonToggleGroup>
         <com.google.android.material.card.MaterialCardView style="@style/Panel" app:cardBackgroundColor="#163C38">
             <LinearLayout style="@style/Stack">
                 <LinearLayout style="@style/Row">
@@ -31,6 +50,18 @@
                     <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
                         android:textColor="#D1EBE3" android:text="@string/last"/>
                     <TextView android:id="@+id/lastValue" style="@style/Label" android:layout_width="wrap_content"
+                        android:textStyle="bold" android:textColor="#98F3C5"/>
+                </LinearLayout>
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
+                        android:textColor="#D1EBE3" android:text="@string/active_mode"/>
+                    <TextView android:id="@+id/modeValue" style="@style/Label" android:layout_width="wrap_content"
+                        android:textStyle="bold" android:textColor="#98F3C5"/>
+                </LinearLayout>
+                <LinearLayout style="@style/Row">
+                    <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
+                        android:textColor="#D1EBE3" android:text="@string/processor"/>
+                    <TextView android:id="@+id/processorValue" style="@style/Label" android:layout_width="wrap_content"
                         android:textStyle="bold" android:textColor="#98F3C5"/>
                 </LinearLayout>
                 <TextView style="@style/Label" android:layout_marginTop="8dp"
@@ -62,7 +93,25 @@
         </com.google.android.material.card.MaterialCardView>
         <com.google.android.material.card.MaterialCardView style="@style/Panel">
             <LinearLayout style="@style/Stack">
+                <TextView style="@style/Heading" android:text="@string/guide"/>
+                <TextView style="@style/Label" android:lineSpacingExtra="5dp" android:text="@string/guide_text"/>
+                <TextView style="@style/Hint" android:text="@string/guide_hint"/>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView style="@style/Panel">
+            <LinearLayout style="@style/Stack">
                 <TextView style="@style/Heading" android:text="@string/settings"/>
+                <TextView style="@style/Label" android:text="@string/smoothing"/>
+                <com.google.android.material.slider.Slider android:id="@+id/smoothing"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:contentDescription="@string/smoothing" android:valueFrom="0"
+                    android:valueTo="100" android:stepSize="1"/>
+                <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
+                    android:minHeight="50dp" android:id="@+id/invert_x" android:text="@string/invert_x"/>
+                <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
+                    android:minHeight="50dp" android:id="@+id/badge" android:text="@string/badge"/>
+                <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
+                    android:minHeight="50dp" android:id="@+id/hand_sleep" android:text="@string/hand_sleep"/>
                 <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
                     android:minHeight="54dp" android:id="@+id/filter" android:text="@string/filter"/>
                 <TextView style="@style/Hint" android:text="@string/filter_hint"/>

@@ -13,7 +13,7 @@ class MotionTrackerTest {
     @Test fun upwardAtWindowBoundary() {
         assertNull(sample(0, .8f))
         assertNull(sample(150, .76f))
-        assertEquals(SwipeNext, sample(420, .7f))
+        assertEquals(SwipeNext, sample(320, .7f))
     }
 
     @Test fun downward() {
@@ -23,23 +23,23 @@ class MotionTrackerTest {
 
     @Test fun slowMovementExpires() {
         sample(0, .7f)
-        assertNull(sample(421, .4f))
+        assertNull(sample(321, .4f))
     }
 
     @Test fun sidewaysMotionIsIgnored() {
         sample(0, .7f)
-        assertNull(sample(110, .49f, .7f))
+        assertNull(sample(110, .46f, .7f))
     }
 
     @Test fun diagonalAboveRatioIsAccepted() {
         sample(0, .7f)
-        assertEquals(SwipeNext, sample(100, .46f, .7f))
+        assertEquals(SwipeNext, sample(100, .44f, .7f))
     }
 
     @Test fun smallDistantPalmTriggersBelowScreenThreshold() {
-        sample(0, .5f, scale = .05f)
-        assertNull(sample(62, .47f, scale = .05f))
-        assertEquals(SwipeNext, sample(124, .45f, scale = .05f))
+        sample(0, .5f, scale = .07f)
+        assertNull(sample(62, .47f, scale = .07f))
+        assertEquals(SwipeNext, sample(124, .44f, scale = .07f))
     }
 
     @Test fun largePalmUsesScreenThreshold() {
@@ -56,8 +56,8 @@ class MotionTrackerTest {
     @Test fun sensitivityScalesRelativeThreshold() {
         fun flick(threshold: Float): com.airscroll.app.core.GestureCommand? {
             val detector = MotionTracker()
-            detector.track(0, .5f, .5f, .04f, threshold, 700L)
-            return detector.track(62, .5f, .53f, .04f, threshold, 700L)
+            detector.track(0, .5f, .5f, .07f, threshold, 700L)
+            return detector.track(62, .5f, .545f, .07f, threshold, 700L)
         }
         assertEquals(SwipePrevious, flick(.05f))
         assertNull(flick(.20f))
@@ -77,6 +77,23 @@ class MotionTrackerTest {
         assertNull(sample(1399, .8f))
         assertNull(sample(1400, .3f))
         assertEquals(SwipePrevious, sample(1500, .6f))
+    }
+
+    @Test fun gateRejectsTinyPalmsTeleportsAndGaps() {
+        val gate = HandGate()
+        fun valid(t: Long, x: Float = .2f, scale: Float = .065f) = gate.accept(t, x, .4f, scale)
+        assertEquals(false, valid(0, scale = .064f))
+        assertEquals(false, valid(33))
+        assertEquals(false, valid(66))
+        assertEquals(true, valid(99))
+        assertEquals(false, valid(132, .8f))
+        assertEquals(false, valid(165))
+        assertEquals(false, valid(198))
+        assertEquals(true, valid(231))
+        assertEquals(false, valid(412))
+        assertEquals(false, valid(445))
+        assertEquals(true, valid(478))
+        assertEquals(false, valid(511, scale = Float.NaN))
     }
 
     @Test fun customSettings() {

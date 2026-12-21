@@ -23,12 +23,19 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executors
 
 class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener {
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            task.run()
+        }, "AirScroll-Vision")
+    }
     private val main by lazy { ContextCompat.getMainExecutor(this) }
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val state = GestureEventBus.state
     private var generation = 0
+    private var initializing = 0
+    private var destroyed = false
     private var camera: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var analyzer: HandGestureAnalyzer? = null
@@ -47,7 +54,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
             STOP -> endSession()
             PAUSE -> if (state.value.running) {
                 releaseCamera()
-                state.update { it.copy(paused = true, handDetected = false, fps = 0f) }
+                state.update { it.copy(paused = true, handDetected = false, sleeping = false, delegate = null, fps = 0f) }
                 showNotification(true)
             }
             START, RESUME -> if (!state.value.running || state.value.paused) {
@@ -71,6 +78,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
             try {
                 val provider = future.get()
                 camera = provider
+                initializing++
                 worker.execute {
                     try {
                         val detector = HandGestureAnalyzer(applicationContext) {
@@ -78,8 +86,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
                         }
                         main.execute {
                             if (generation != token) {
-                                // The worker may already have shut down during initialization.
-                                Thread { detector.close() }.start()
+                                worker.execute { detector.close() }
                             } else {
                                 analyzer = detector
                                 try {
@@ -88,9 +95,13 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
                                     fail(token, e)
                                 }
                             }
+                            initializationFinished()
                         }
                     } catch (e: Exception) {
-                        main.execute { fail(token, e) }
+                        main.execute {
+                            fail(token, e)
+                            initializationFinished()
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -102,7 +113,8 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
     @Suppress("DEPRECATION")
     private fun bindAnalysis(provider: ProcessCameraProvider, detector: HandGestureAnalyzer) {
         val stream = ImageAnalysis.Builder()
-            .setTargetResolution(Size(480, 360))
+            .setTargetResolution(Size(320, 240))
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setTargetRotation(displays.getDisplay(Display.DEFAULT_DISPLAY).rotation)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
@@ -126,6 +138,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
 
     private fun releaseCamera() {
         generation++
+        GestureEventBus.pointer.publish(.5f, .5f, com.airscroll.app.core.Hold.NONE, 0f, -1L)
         analysis?.let {
             it.clearAnalyzer()
             camera?.unbind(it)
@@ -140,16 +153,24 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
 
     private fun endSession() {
         releaseCamera()
-        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false) }
+        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false, sleeping = false, delegate = null) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    // Keep GPU creation, submission and teardown on the same executor, even
+    // when a stop arrives in the middle of asynchronous model creation.
+    private fun initializationFinished() {
+        initializing--
+        if (destroyed && initializing == 0) worker.shutdown()
+    }
+
     override fun onDestroy() {
+        destroyed = true
         displays.unregisterDisplayListener(this)
         releaseCamera()
-        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false) }
-        worker.shutdown()
+        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false, sleeping = false, delegate = null) }
+        if (initializing == 0) worker.shutdown()
         super.onDestroy()
     }
 
