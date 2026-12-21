@@ -33,6 +33,11 @@
                     <TextView android:id="@+id/lastValue" style="@style/Label" android:layout_width="wrap_content"
                         android:textStyle="bold" android:textColor="#98F3C5"/>
                 </LinearLayout>
+                <TextView style="@style/Label" android:layout_marginTop="8dp"
+                    android:textColor="#D1EBE3" android:text="@string/foreground"/>
+                <TextView style="@style/Label" android:id="@+id/packageValue"
+                    android:layout_marginTop="2dp" android:fontFamily="monospace"
+                    android:textDirection="ltr" android:textColor="#98F3C5"/>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
         <TextView style="@style/Hint" android:id="@+id/message" android:textColor="#992F19" android:visibility="gone"/>
@@ -63,6 +68,8 @@
                 <TextView style="@style/Hint" android:text="@string/filter_hint"/>
                 <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
                     android:minHeight="54dp" android:id="@+id/invert" android:text="@string/invert"/>
+                <com.google.android.material.materialswitch.MaterialSwitch style="@style/Label"
+                    android:minHeight="54dp" android:id="@+id/haptics" android:text="@string/haptics"/>
                 <LinearLayout style="@style/Row">
                     <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
                         android:text="@string/sensitivity"/>
@@ -72,8 +79,8 @@
                 <TextView style="@style/Hint" android:text="@string/hint"/>
                 <com.google.android.material.slider.Slider android:id="@+id/sensitivity"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:contentDescription="@string/sensitivity" android:valueFrom="10"
-                    android:valueTo="35" android:stepSize="1" app:labelBehavior="gone"/>
+                    android:contentDescription="@string/sensitivity" android:valueFrom="1"
+                    android:valueTo="16" android:stepSize="1" app:labelBehavior="gone"/>
                 <LinearLayout style="@style/Row">
                     <TextView style="@style/Label" android:layout_width="0dp" android:layout_weight="1"
                         android:text="@string/cooldown"/>

@@ -68,10 +68,12 @@ class MainActivity : AppCompatActivity() {
             filter.setOnCheckedChangeListener { _, checked -> prefs.isTargetAppFilterEnabled = checked }
             invert.isChecked = prefs.invertDirection
             invert.setOnCheckedChangeListener { _, checked -> prefs.invertDirection = checked }
-            sensitivity.value = (prefs.sensitivity * 100).roundToInt().toFloat()
+            haptics.isChecked = prefs.hapticsEnabled
+            haptics.setOnCheckedChangeListener { _, checked -> prefs.hapticsEnabled = checked }
+            sensitivity.value = 21f - (prefs.sensitivity * 100).roundToInt()
             cooldown.value = prefs.cooldownMs.toFloat()
             sensitivity.addOnChangeListener { _, value, _ ->
-                prefs.sensitivity = value / 100f
+                prefs.sensitivity = (21f - value) / 100f
                 updateLabels()
             }
             cooldown.addOnChangeListener { _, value, _ ->
@@ -88,7 +90,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateLabels() {
-        ui.sensitivityValue.text = getString(R.string.threshold, prefs.sensitivity.toDouble())
+        ui.sensitivityValue.text = getString(R.string.threshold, ui.sensitivity.value.roundToInt())
         ui.cooldownValue.text = getString(R.string.ms, prefs.cooldownMs)
     }
 
@@ -131,6 +133,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun render(state: ServiceState) = with(ui) {
         accessibility.mark(state.connected)
+        packageValue.text = state.activePackage ?: getString(R.string.none)
         toggleService.setText(if (state.running) R.string.stop_service else R.string.start_service)
         statusValue.setText(when {
             state.paused -> R.string.paused

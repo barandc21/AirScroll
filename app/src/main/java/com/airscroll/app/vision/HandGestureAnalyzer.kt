@@ -31,9 +31,9 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
             .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumHands(1)
-            .setMinHandDetectionConfidence(0.5f)
-            .setMinHandPresenceConfidence(0.5f)
-            .setMinTrackingConfidence(0.5f)
+            .setMinHandDetectionConfidence(0.35f)
+            .setMinHandPresenceConfidence(0.35f)
+            .setMinTrackingConfidence(0.35f)
             .setResultListener { result, _ -> process(result) }
             .setErrorListener { failure(it) }
             .build()
@@ -43,7 +43,7 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
         try {
             val now = SystemClock.uptimeMillis()
             if (closed || now < nextFrame) return
-            nextFrame = now + 85L
+            nextFrame = now + 62L
             val raw = image.toBitmap()
             val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
             val bitmap = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
@@ -76,9 +76,17 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
             tracker.lostHand()
             null
         } else {
-            // Midpoint reduces jitter from finger flexion.
-            tracker.track(time, (hand[8].x() + hand[0].x()) / 2f,
-                (hand[8].y() + hand[0].y()) / 2f, settings.sensitivity, settings.cooldownMs)
+            val wrist = hand[0]
+            val index = hand[5]
+            val middle = hand[9]
+            val pinky = hand[17]
+            tracker.track(
+                time,
+                (wrist.x() + index.x() + middle.x() + pinky.x()) / 4f,
+                (wrist.y() + index.y() + middle.y() + pinky.y()) / 4f,
+                kotlin.math.hypot(middle.x() - wrist.x(), middle.y() - wrist.y()),
+                settings.sensitivity, settings.cooldownMs
+            )
         }
         GestureEventBus.state.update {
             if (!it.running || it.paused) it else it.copy(

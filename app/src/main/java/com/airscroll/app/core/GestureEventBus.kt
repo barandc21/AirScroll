@@ -3,6 +3,7 @@ package com.airscroll.app.core
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 data class ServiceState(
     val running: Boolean = false,
@@ -20,4 +21,8 @@ object GestureEventBus {
         extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val state = MutableStateFlow(ServiceState())
+
+    fun reportForeground(packageName: String) {
+        state.update { it.copy(activePackage = packageName) }
+    }
 }
