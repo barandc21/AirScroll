@@ -8,16 +8,24 @@ import kotlinx.coroutines.flow.update
 data class ServiceState(
     val mode: Mode = Mode.AUTO,
     val sleeping: Boolean = false,
-    val delegate: String? = null,
+    val backend: String? = null,
+    val cameraFps: Float = 0f,
+    val processedFps: Float = 0f,
+    val inferenceMs: Float = 0f,
+    val detectedPose: String = Pose.NONE.label,
     val running: Boolean = false,
     val paused: Boolean = false,
     val connected: Boolean = false,
     val activePackage: String? = null,
     val lastGesture: GestureCommand? = null,
-    val fps: Float = 0f,
     val handDetected: Boolean = false,
     val error: String? = null
-)
+) {
+    fun withoutVision() = copy(
+        handDetected = false, backend = null, detectedPose = Pose.NONE.label,
+        cameraFps = 0f, processedFps = 0f, inferenceMs = 0f
+    )
+}
 
 data class Action(val command: GestureCommand, val mode: Mode, val packageName: String?)
 

@@ -1,4 +1,4 @@
-# AirScroll v2.0
+# AirScroll v2.1 (versionCode 4)
 
 Android 8.0+ • Kotlin • com.airscroll.app
 
@@ -40,16 +40,22 @@ Automatic mode selects scrolling throughout the supported Instagram, TikTok and 
 | Pinch thumb and index, then release | Tap the anchored position |
 | Hold the pinch for 550 ms | Long press once |
 | Extend index and middle, curl ring and pinky, then flick | Scroll in cursor mode |
-| Hold a fist for 700 ms | Back |
-| Extend index, middle and ring for 800 ms | Home |
-| Hold a steady open hand for 1100 ms in either mode | Sleep or wake. Release before repeating |
+| Hold a fist with the thumb tucked for 1.10 s | Back |
+| Extend index, middle and ring with pinky curled for 1.15 s | Home |
+| Hold a steady open hand for 1.55 s in either mode | Sleep or wake. Release before repeating |
+
+The hold times include a 250 ms stationary period before the progress ring appears. Moving the palm or index fingertip resets the timer. Return to pointing between holds. Pinch starts below 0.30 palm lengths and releases above 0.44. A pre-pinch slows the pointer without locking it.
 
 Sleep blocks actions while keeping the front camera active for wake detection. Change pose to cancel a charging action. Haptics indicate Android accepted the command. The receiving app determines the actual effect.
 
-Higher **Hassasiyet** reduces the required flick distance. Increase **İmleç Yumuşatma** for steadier pointing or decrease it for quicker tracking. **Yatay Yönü Ters Çevir** changes cursor mirroring. The badge and sleep gesture can be disabled independently.
+Higher **Hassasiyet** reduces the required flick distance. Increase **İmleç Yumuşatma** for steadier pointing or decrease it for quicker tracking. **Yatay Yönü Ters Çevir** changes cursor mirroring. Back, Home, two-finger scrolling, sleep and the diagnostic badge each have a separate switch.
 
 ## Performance and device checks
 
-CameraX requests 320 × 240 RGBA, keeps the latest frame and negotiates the actual resolution. MediaPipe tries GPU first and falls back to CPU on initialization failure. The analyzer reuses its bitmap, image wrapper, rotation options, landmark coordinates and motion samples. It accepts one inference at a time and spaces submissions at least 30 ms apart. CameraX and MediaPipe can still allocate internal buffers and result objects. Hardware, lighting and thermal limits determine actual throughput.
+**CPU** is the default. Select **GPU** or **AUTO** to try GPU inference with CPU fallback on initialization failure. Changing the backend restarts the analyzer while leaving the camera bound. Check the actual backend in **GPU/CPU Durumu**.
 
-Test on a physical phone in portrait and landscape. Check for no input with an empty frame, partial hand, abrupt jump or cancelled hold. Verify that a hand returning after loss needs three valid frames, the cursor disappears after 1.5 seconds, sleep blocks clicks and navigation, and the camera indicator clears on pause. Compare the live frame rate and Android Studio allocation profile on both delegate paths.
+CameraX requests 320 × 240 RGBA and the highest advertised front-camera AE range, preferring a fixed rate for equal maxima. The analyzer reuses the bitmap and strips row padding when needed. There is no software FPS limit. It accepts one inference at a time, skips incoming frames while busy and recovers after a missing callback at 1000 ms. The negotiated camera rate, lighting, driver behavior, thermal limits and processor speed still affect throughput.
+
+Compare **Kamera FPS** (analyzer arrivals), **İşlenen FPS** (completed results) and **Ortalama çıkarım süresi** (submission to callback) over several seconds with the same lighting and pose. The corner badge shows the active mode, detected pose and processed FPS. A gap between the rates indicates that some camera frames did not produce results. Try both backends and choose the one with higher processed FPS and lower latency.
+
+On a physical phone, test portrait and landscape. Two consecutive valid frames should acquire the hand. Brief loss up to 300 ms preserves pointer tracking but cancels a pending click or hold. Test quick pointing across the screen, a moving fist, a stationary fist, an interrupted pinch and sleep/wake. Verify the cursor disappears after 1.5 s without a hand and the camera indicator clears on pause.

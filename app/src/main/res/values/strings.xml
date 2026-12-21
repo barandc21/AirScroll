@@ -25,7 +25,21 @@
     <string name="haptics">Titreşim Geri Bildirimi</string>
     <string name="status">Servis durumu</string>
     <string name="hand">El Algılama</string>
-    <string name="fps">Anlık FPS</string>
+    <string name="camera_fps">Kamera FPS</string>
+    <string name="processed_fps">İşlenen FPS</string>
+    <string name="inference">Ortalama çıkarım süresi</string>
+    <string name="latency">%1$.1f ms</string>
+    <string name="detected_pose">El pozu</string>
+    <string name="backend">Görüntü işleme</string>
+    <string name="auto_backend">AUTO</string>
+    <string name="cpu_backend">CPU</string>
+    <string name="gpu_backend">GPU</string>
+    <string name="backend_help">AUTO önce GPU’yu dener. GPU başlatılamazsa CPU kullanılır. En yüksek işlenen FPS için iki seçeneği de deneyin.</string>
+    <string name="fast">Hızlı / Keskin</string>
+    <string name="soft">Yumuşak</string>
+    <string name="fist_back">Yumruk ile Geri</string>
+    <string name="three_home">3 Parmak ile Ana Ekran</string>
+    <string name="two_scroll">2 Parmak ile Kaydır</string>
     <string name="last">Son Hareket</string>
     <string name="active">Etkin</string>
     <string name="inactive">Kapalı</string>
@@ -56,8 +70,8 @@
     <string name="processor">GPU/CPU Durumu</string>
     <string name="smoothing">İmleç Yumuşatma</string>
     <string name="invert_x">Yatay Yönü Ters Çevir</string>
-    <string name="badge">Durum Rozeti Göster</string>
-    <string name="hand_sleep">El İle Uyku/Uyandırma</string>
+    <string name="badge">Üst Köşe Tanı Göstergesi</string>
+    <string name="hand_sleep">Açık Avuç ile Uyku/Aktif</string>
     <string name="sleep_action">Uyku</string>
     <string name="wake_action">Aktif</string>
     <string name="home_action">Ana Ekran</string>
@@ -66,5 +80,5 @@
     <string name="long_action">Uzun Bas</string>
     <string name="guide">Hareket Rehberi</string>
     <string name="guide_text">İşaret Parmağı  →  İmleç\nÇimdik  →  Tıkla\nUzun Çimdik  →  Uzun Bas\n2 Parmak  →  Kaydır\nYumruk  →  Geri\n3 Parmak  →  Ana Ekran\nAçık Avuç  →  Uyku/Aktif</string>
-    <string name="guide_hint">Uyku için avucunuzu 1,1 saniye sabit tutun. Uyku sırasında kamera açık kalır. Kamerayı kapatmak için servisi durdurun veya duraklatın.</string>
+    <string name="guide_hint">Elinizi sabit tutun. Geri için 1,1 sn, ana ekran için 1,15 sn, uyku veya uyanma için 1,55 sn bekleyin. Hareket ederseniz süre sıfırlanır. Uyku sırasında kamera açık kalır. Kamerayı kapatmak için servisi durdurun veya duraklatın.</string>
 </resources>

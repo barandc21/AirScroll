@@ -13,6 +13,22 @@ class OneEuroFilterTest {
         assertEquals(20f, f.filter(66, 20f), 0f)
     }
 
+    @Test fun defaultFollowsAFastStepAtHighFrameRate() {
+        val f = OneEuroFilter()
+        f.filter(0, 200f)
+        assertTrue(f.filter(16, 800f) > 768f)
+    }
+
+    @Test fun boundsTimeStepForBurstsAndLongPauses() {
+        fun after(dt: Long): Float {
+            val f = OneEuroFilter()
+            f.filter(0, 0f)
+            return f.filter(dt, 1f)
+        }
+        assertEquals(after(4), after(1), 0f)
+        assertEquals(after(100), after(1200), 0f)
+    }
+
     @Test fun movementIncreasesResponseWhileJitterIsSuppressed() {
         fun response(step: Float, smoothing: Float = 50f): Float {
             val f = OneEuroFilter()

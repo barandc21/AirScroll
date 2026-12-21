@@ -4,7 +4,14 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.SharedPreferences
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.hardware.display.DisplayManager
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import android.os.Build
 import android.util.Log
 import android.util.Size
@@ -33,6 +40,17 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val state = GestureEventBus.state
+    private val preferences by lazy { getSharedPreferences("gestures", MODE_PRIVATE) }
+    private val backendListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "backend" && state.value.running && !state.value.paused && !destroyed) {
+            // Leave CameraX bound. Retire the old delegate on its own worker and
+            // attach the new analyzer only if this request is still current.
+            analysis?.clearAnalyzer()
+            retireAnalyzer()
+            state.update { it.withoutVision() }
+            openCamera(++generation)
+        }
+    }
     private var generation = 0
     private var initializing = 0
     private var destroyed = false
@@ -46,6 +64,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
             NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW)
         )
         displays.registerDisplayListener(this, null)
+        preferences.registerOnSharedPreferenceChangeListener(backendListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,7 +73,7 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
             STOP -> endSession()
             PAUSE -> if (state.value.running) {
                 releaseCamera()
-                state.update { it.copy(paused = true, handDetected = false, sleeping = false, delegate = null, fps = 0f) }
+                state.update { it.withoutVision().copy(paused = true, sleeping = false) }
                 showNotification(true)
             }
             START, RESUME -> if (!state.value.running || state.value.paused) {
@@ -90,7 +109,10 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
                             } else {
                                 analyzer = detector
                                 try {
-                                    bindAnalysis(provider, detector)
+                                    val existing = analysis
+                                    if (existing == null) bindAnalysis(provider, detector)
+                                    else existing.setAnalyzer(worker, detector)
+                                    detector.startTelemetry()
                                 } catch (e: Exception) {
                                     fail(token, e)
                                 }
@@ -110,6 +132,28 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
         }, main)
     }
 
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun configureSensor(provider: ProcessCameraProvider, builder: ImageAnalysis.Builder) {
+        val cameraInfo = CameraSelector.DEFAULT_FRONT_CAMERA.filter(provider.availableCameraInfos).first()
+        val info = Camera2CameraInfo.from(cameraInfo)
+        val options = Camera2Interop.Extender(builder)
+        val ranges = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        // At the same maximum, prefer a fixed rate over a variable low-light range.
+        ranges?.maxWithOrNull(compareBy({ it.upper }, { it.lower }))?.let {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+        }
+        val videoOff = CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        val opticalOff = CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+        if (info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                ?.contains(videoOff) == true) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, videoOff)
+        }
+        if (info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                ?.contains(opticalOff) == true) {
+            options.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, opticalOff)
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun bindAnalysis(provider: ProcessCameraProvider, detector: HandGestureAnalyzer) {
         val stream = ImageAnalysis.Builder()
@@ -117,6 +161,13 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .setTargetRotation(displays.getDisplay(Display.DEFAULT_DISPLAY).rotation)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .also {
+                try {
+                    configureSensor(provider, it)
+                } catch (e: RuntimeException) {
+                    Log.w("AirScroll", "Camera2 tuning unavailable", e)
+                }
+            }
             .build()
         analysis = stream
         stream.setAnalyzer(worker, detector)
@@ -138,22 +189,26 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
 
     private fun releaseCamera() {
         generation++
-        GestureEventBus.pointer.publish(.5f, .5f, com.airscroll.app.core.Hold.NONE, 0f, -1L)
         analysis?.let {
             it.clearAnalyzer()
             camera?.unbind(it)
         }
         analysis = null
+        retireAnalyzer()
+    }
+
+    private fun retireAnalyzer() {
         analyzer?.let {
             it.disable()
             worker.execute { it.close() }
         }
         analyzer = null
+        GestureEventBus.pointer.publish(.5f, .5f, com.airscroll.app.core.Hold.NONE, 0f, -1L)
     }
 
     private fun endSession() {
         releaseCamera()
-        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false, sleeping = false, delegate = null) }
+        state.update { it.withoutVision().copy(running = false, paused = false, sleeping = false) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -167,9 +222,10 @@ class CameraGestureService : LifecycleService(), DisplayManager.DisplayListener 
 
     override fun onDestroy() {
         destroyed = true
+        preferences.unregisterOnSharedPreferenceChangeListener(backendListener)
         displays.unregisterDisplayListener(this)
         releaseCamera()
-        state.update { it.copy(running = false, paused = false, fps = 0f, handDetected = false, sleeping = false, delegate = null) }
+        state.update { it.withoutVision().copy(running = false, paused = false, sleeping = false) }
         if (initializing == 0) worker.shutdown()
         super.onDestroy()
     }

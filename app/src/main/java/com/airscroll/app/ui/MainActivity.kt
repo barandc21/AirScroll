@@ -80,6 +80,24 @@ class MainActivity : AppCompatActivity() {
                     render(GestureEventBus.state.value)
                 }
             }
+            backends.check(when (prefs.backend) {
+                Backend.AUTO -> R.id.auto_backend
+                Backend.GPU -> R.id.gpu_backend
+                Backend.CPU -> R.id.cpu_backend
+            })
+            backends.addOnButtonCheckedListener { _, id, checked ->
+                if (checked) prefs.backend = when (id) {
+                    R.id.gpu_backend -> Backend.GPU
+                    R.id.cpu_backend -> Backend.CPU
+                    else -> Backend.AUTO
+                }
+            }
+            fistBack.isChecked = prefs.fistBack
+            fistBack.setOnCheckedChangeListener { _, enabled -> prefs.fistBack = enabled }
+            threeHome.isChecked = prefs.threeHome
+            threeHome.setOnCheckedChangeListener { _, enabled -> prefs.threeHome = enabled }
+            twoScroll.isChecked = prefs.twoScroll
+            twoScroll.setOnCheckedChangeListener { _, enabled -> prefs.twoScroll = enabled }
             smoothing.value = prefs.smoothing
             smoothing.addOnChangeListener { _, value, _ -> prefs.smoothing = value }
             invertX.isChecked = prefs.invertX
@@ -166,8 +184,11 @@ class MainActivity : AppCompatActivity() {
             else -> R.string.inactive
         })
         handValue.setText(if (state.handDetected) R.string.yes else R.string.no)
-        fpsValue.text = getString(R.string.live_fps, state.fps.toDouble())
-        processorValue.text = state.delegate ?: getString(R.string.none)
+        cameraFps.text = getString(R.string.live_fps, state.cameraFps.toDouble())
+        processedFps.text = getString(R.string.live_fps, state.processedFps.toDouble())
+        inferenceMs.text = getString(R.string.latency, state.inferenceMs.toDouble())
+        detectedPose.text = state.detectedPose
+        processorValue.text = state.backend ?: getString(R.string.none)
         modeValue.setText(when {
             state.sleeping -> R.string.sleep_action
             !state.running && prefs.mode == Mode.AUTO -> R.string.auto_mode

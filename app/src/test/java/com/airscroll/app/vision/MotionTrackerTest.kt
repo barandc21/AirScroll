@@ -28,12 +28,12 @@ class MotionTrackerTest {
 
     @Test fun sidewaysMotionIsIgnored() {
         sample(0, .7f)
-        assertNull(sample(110, .46f, .7f))
+        assertNull(sample(110, .48f, .7f))
     }
 
     @Test fun diagonalAboveRatioIsAccepted() {
         sample(0, .7f)
-        assertEquals(SwipeNext, sample(100, .44f, .7f))
+        assertEquals(SwipeNext, sample(100, .46f, .7f))
     }
 
     @Test fun smallDistantPalmTriggersBelowScreenThreshold() {
@@ -79,21 +79,51 @@ class MotionTrackerTest {
         assertEquals(SwipePrevious, sample(1500, .6f))
     }
 
-    @Test fun gateRejectsTinyPalmsTeleportsAndGaps() {
+    @Test fun twoValidFramesAcquireAndBriefBlurPreservesTracking() {
         val gate = HandGate()
-        fun valid(t: Long, x: Float = .2f, scale: Float = .065f) = gate.accept(t, x, .4f, scale)
-        assertEquals(false, valid(0, scale = .064f))
-        assertEquals(false, valid(33))
-        assertEquals(false, valid(66))
-        assertEquals(true, valid(99))
-        assertEquals(false, valid(132, .8f))
-        assertEquals(false, valid(165))
-        assertEquals(false, valid(198))
-        assertEquals(true, valid(231))
-        assertEquals(false, valid(412))
-        assertEquals(false, valid(445))
-        assertEquals(true, valid(478))
-        assertEquals(false, valid(511, scale = Float.NaN))
+        fun valid(t: Long, scale: Float = .05f) = gate.accept(t, .2f, .4f, scale)
+        assertEquals(false, valid(0, .049f))
+        assertEquals(false, valid(10))
+        assertEquals(false, valid(20, Float.NaN))
+        assertEquals(false, valid(30))
+        assertEquals(true, valid(40))
+        assertEquals(false, valid(90, 0f))
+        assertEquals(true, gate.tracking)
+        assertEquals(true, valid(340))
+        assertEquals(false, valid(641))
+        assertEquals(true, gate.discontinuity)
+        assertEquals(true, valid(657))
+    }
+
+    @Test fun largeJumpNeedsOnlyOneConfirmationAndIgnoresSingleSpike() {
+        val gate = HandGate()
+        fun sample(t: Long, x: Float) = gate.accept(t, x, .5f, .12f)
+        assertEquals(false, sample(0, .1f))
+        assertEquals(true, sample(16, .1f))
+        assertEquals(false, sample(32, .9f))
+        assertEquals(true, sample(48, .12f))
+        assertEquals(false, gate.discontinuity)
+        assertEquals(false, sample(64, .9f))
+        assertEquals(true, sample(80, .88f))
+        assertEquals(true, gate.discontinuity)
+        assertEquals(true, sample(96, .85f))
+    }
+
+    @Test fun fastAndSlowTwoFingerTravelAcrossScales() {
+        for (scale in listOf(.06f, .12f, .23f)) {
+            fun swipe(dt: Long): com.airscroll.app.core.GestureCommand? {
+                val m = MotionTracker()
+                m.track(0, .5f, .5f, scale, .09f, 700, true)
+                return m.track(dt, .5f, .5f + .40f * scale, scale, .09f, 700, true)
+            }
+            assertEquals(SwipePrevious, swipe(100))
+            assertNull(swipe(310))
+        }
+    }
+
+    @Test fun highRateHistoryKeepsEntireWindow() {
+        for (i in 0..79) assertNull(sample(i * 4L, .6f - i * .001f))
+        assertEquals(SwipeNext, sample(320, .505f))
     }
 
     @Test fun customSettings() {

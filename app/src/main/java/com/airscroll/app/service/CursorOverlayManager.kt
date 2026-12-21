@@ -7,6 +7,7 @@ import android.view.*
 import com.airscroll.app.R
 import com.airscroll.app.core.*
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Attached only for a live camera session. All drawing runs on the main thread. */
 class CursorOverlayManager(service: AccessibilityService) : View(service) {
@@ -23,6 +24,7 @@ class CursorOverlayManager(service: AccessibilityService) : View(service) {
     private val expiry = Runnable { invalidate() }
     private var attached = false
     private var badge = true
+    private var badgeText = ""
     private var flashAt = -1000L
     private var mode = Mode.AUTO
     private var sleeping = false
@@ -57,6 +59,10 @@ class CursorOverlayManager(service: AccessibilityService) : View(service) {
         mode = state.mode
         sleeping = state.sleeping
         badge = showBadge
+        if (showBadge) {
+            val title = if (sleeping) sleepText else if (mode == Mode.CURSOR) cursorText else scrollText
+            badgeText = "$title | ${state.detectedPose} | ${state.processedFps.roundToInt()} FPS"
+        }
         removeCallbacks(expiry)
         if (!state.handDetected) {
             val remaining = synchronized(pointer) { pointer.seen + 1501L - SystemClock.uptimeMillis() }
@@ -81,7 +87,10 @@ class CursorOverlayManager(service: AccessibilityService) : View(service) {
     private fun label(canvas: Canvas, text: String, x: Float, y: Float) {
         paint.style = Paint.Style.FILL
         paint.textSize = 11f * density
-        val half = paint.measureText(text) * .5f + 10f * density
+        val measured = paint.measureText(text)
+        val available = width - 24f * density
+        if (measured > available) paint.textSize *= available / measured
+        val half = min(width * .5f, min(measured, available) * .5f + 10f * density)
         val center = x.coerceIn(half, width - half)
         val line = min(height - 14f * density, y)
         bounds.set(center - half, line - 12f * density, center + half, line + 12f * density)
@@ -107,8 +116,7 @@ class CursorOverlayManager(service: AccessibilityService) : View(service) {
             fresh = pointer.seen >= 0L && now - pointer.seen <= 1500L
         }
         if (badge && mode != Mode.AUTO) {
-            val text = if (sleeping) sleepText else if (mode == Mode.CURSOR) cursorText else scrollText
-            label(canvas, text, width - 48f * density, 48f * density)
+            label(canvas, badgeText, width - 100f * density, 48f * density)
         }
         if (!fresh) return
         val charging = hold != Hold.NONE && progress < 1f

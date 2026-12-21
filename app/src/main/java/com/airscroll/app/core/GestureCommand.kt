@@ -1,5 +1,11 @@
 package com.airscroll.app.core
 
+enum class Backend { AUTO, GPU, CPU }
+enum class Pose(val label: String) {
+    NONE("YOK"), POINT("PARMAK"), PINCH("ÇİMDİK"), TWO("2 PARMAK"),
+    FIST("YUMRUK"), THREE("3 PARMAK"), OPEN("AVUÇ")
+}
+
 enum class Mode { AUTO, CURSOR, SCROLL }
 enum class Hold { NONE, BACK, HOME, SLEEP, WAKE }
 

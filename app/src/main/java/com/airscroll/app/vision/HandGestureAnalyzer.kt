@@ -2,6 +2,8 @@ package com.airscroll.app.vision
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.ImageAnalysis
@@ -15,35 +17,68 @@ import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
-import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.update
 import kotlin.math.hypot
 
 class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> Unit) :
     ImageAnalysis.Analyzer, AutoCloseable {
     private val settings = AppSettings(context)
-    private val engine = CursorGestureEngine()
+    private val engine = CursorGestureEngine(GestureEventBus.state.value.sleeping)
+    private val fingers = FingerClassifier()
     private val gate = HandGate()
     private val xs = FloatArray(21)
     private val ys = FloatArray(21)
-    private val isFrameInFlight = AtomicBoolean()
+    private val slot = FrameSlot()
+    private val main = Handler(Looper.getMainLooper())
+    private val rows = RgbaRows()
     private val rotations = Array(4) {
         ImageProcessingOptions.builder().setRotationDegrees(it * 90).build()
     }
     private var pixels = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
     private var input: MPImage = BitmapImageBuilder(pixels).build()
-    private var packed: ByteBuffer? = null
-    private var nextFrame = 0L
+    private var submittedNs = 0L
+    private var cameraFrames = 0
+    private var totalInferenceNs = 0L
     @Volatile private var rotation = 0
     @Volatile private var closed = false
     private var start = 0L
-    private var count = 0
-    private var fps = 0f
+    private var results = 0
     private var lastMode = Mode.AUTO
     private var lastPackage: String? = null
     private var lastRotation = -1
-    private var delegate = Delegate.GPU
+    private var delegate = if (settings.backend == Backend.CPU) Delegate.CPU else Delegate.GPU
+
+    private val watchdog = Runnable { slot.expire(SystemClock.uptimeMillis()) }
+    private val report = object : Runnable {
+        override fun run() {
+            publishMetrics()
+            if (!closed) main.postDelayed(this, 1000L)
+        }
+    }
+
+    @Synchronized fun startTelemetry() {
+        start = SystemClock.uptimeMillis()
+        GestureEventBus.state.update { it.copy(backend = delegate.name) }
+        main.postDelayed(report, 1000L)
+    }
+
+    @Synchronized private fun publishMetrics() {
+        if (closed) return
+        val now = SystemClock.uptimeMillis()
+        val elapsed = (now - start).coerceAtLeast(1L)
+        val cameraFps = cameraFrames * 1000f / elapsed
+        val processedFps = results * 1000f / elapsed
+        val inferenceMs = if (results == 0) 0f else totalInferenceNs / 1_000_000f / results
+        GestureEventBus.state.update {
+            it.copy(cameraFps = cameraFps, processedFps = processedFps, inferenceMs = inferenceMs,
+                handDetected = results > 0 && it.handDetected,
+                detectedPose = if (results == 0) Pose.NONE.label else it.detectedPose)
+        }
+        cameraFrames = 0
+        results = 0
+        totalInferenceNs = 0
+        start = now
+    }
 
     private fun create(context: Context, backend: Delegate): HandLandmarker {
         val options = HandLandmarker.HandLandmarkerOptions.builder()
@@ -51,18 +86,12 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
                 .setDelegate(backend).build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumHands(1)
-            .setMinHandDetectionConfidence(.60f)
-            .setMinHandPresenceConfidence(.55f)
-            .setMinTrackingConfidence(.55f)
-            .setResultListener { result, _ ->
-                try {
-                    process(result)
-                } finally {
-                    isFrameInFlight.set(false)
-                }
-            }
+            .setMinHandDetectionConfidence(.48f)
+            .setMinHandPresenceConfidence(.45f)
+            .setMinTrackingConfidence(.40f)
+            .setResultListener { result, _ -> complete(result, SystemClock.elapsedRealtimeNanos()) }
             .setErrorListener {
-                isFrameInFlight.set(false)
+                slot.clear()
                 if (!closed) failure(it)
             }.build()
         return HandLandmarker.createFromOptions(context, options)
@@ -71,7 +100,7 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
     private val detector = try {
         create(context, delegate)
     } catch (e: Throwable) {
-        if (e !is Exception && e !is LinkageError) throw e
+        if (delegate == Delegate.CPU || (e !is Exception && e !is LinkageError)) throw e
         Log.w("AirScroll", "GPU unavailable, retrying on CPU", e)
         delegate = Delegate.CPU
         create(context, delegate)
@@ -85,75 +114,57 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
             input.close()
             pixels = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             input = BitmapImageBuilder(pixels).build()
-            packed = null
         }
         val plane = image.planes[0]
-        val buffer = plane.buffer
-        buffer.rewind()
-        if (plane.rowStride == w * 4) {
-            pixels.copyPixelsFromBuffer(buffer)
-        } else {
-            val rows = packed ?: ByteBuffer.allocateDirect(w * h * 4).also { packed = it }
-            rows.clear()
-            val end = buffer.limit()
-            for (row in 0 until h) {
-                val offset = row * plane.rowStride
-                buffer.limit(offset + w * 4)
-                buffer.position(offset)
-                rows.put(buffer)
-            }
-            buffer.limit(end)
-            rows.flip()
-            pixels.copyPixelsFromBuffer(rows)
-        }
+        pixels.copyPixelsFromBuffer(rows.read(plane.buffer, w, h, plane.pixelStride, plane.rowStride))
     }
 
     override fun analyze(image: ImageProxy) {
         try {
-            val now = SystemClock.uptimeMillis()
-            if (closed || now < nextFrame || !isFrameInFlight.compareAndSet(false, true)) return
-            nextFrame = now + 30L
+            val timestamp = synchronized(this) {
+                if (closed) return
+                cameraFrames++
+                slot.reserve(SystemClock.uptimeMillis())
+            }
+            if (timestamp < 0L) return
             rotation = image.imageInfo.rotationDegrees
             copyFrame(image)
-            detector.detectAsync(input, rotations[rotation / 90], now)
+            submittedNs = SystemClock.elapsedRealtimeNanos()
+            main.removeCallbacks(watchdog)
+            main.postDelayed(watchdog, 1000L)
+            detector.detectAsync(input, rotations[rotation / 90], timestamp)
         } catch (e: Exception) {
-            isFrameInFlight.set(false)
-            failure(e)
+            slot.clear()
+            if (!closed) failure(e)
         } finally {
             image.close()
         }
     }
 
-    private fun distance(a: Int, b: Int) = hypot(xs[a] - xs[b], ys[a] - ys[b])
-
-    private fun fingers(scale: Float): Int {
-        var mask = 0
-        for (i in 0..3) {
-            val tip = 8 + 4 * i
-            if (distance(tip, 0) > distance(tip - 2, 0) + .12f * scale &&
-                distance(tip, tip - 3) > .48f * scale) mask = mask or (1 shl i)
+    @Synchronized
+    private fun complete(result: HandLandmarkerResult, finishedNs: Long) {
+        val timestamp = result.timestampMs()
+        if (closed || !slot.owns(timestamp)) return
+        main.removeCallbacks(watchdog)
+        try {
+            results++
+            totalInferenceNs += finishedNs - submittedNs
+            process(result)
+        } finally {
+            slot.finish(timestamp)
         }
-        if (distance(4, 17) > distance(3, 17) + .12f * scale &&
-            distance(4, 5) > .55f * scale) mask = mask or 16
-        return mask
     }
 
-    @Synchronized
+    private fun distance(a: Int, b: Int) = hypot(xs[a] - xs[b], ys[a] - ys[b])
+
     private fun process(result: HandLandmarkerResult) {
-        if (closed) return
         val now = result.timestampMs()
-        if (start == 0L) start = now
-        if (now - start >= 1000L) {
-            fps = count * 1000f / (now - start)
-            start = now
-            count = 0
-        }
-        count++
         val state = GestureEventBus.state.value
         val pkg = state.activePackage
         val mode = settings.effectiveMode(pkg)
         if (lastMode != mode || lastRotation != rotation || lastPackage != pkg) {
             gate.reset()
+            fingers.reset()
             engine.reset(keepLatch = true)
             lastMode = mode
             lastRotation = rotation
@@ -180,13 +191,19 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
         val cy = (ys[0] + ys[5] + ys[9] + ys[17]) * .25f
         val scale = if (valid) distance(0, 9) else 0f
         val accepted = gate.accept(now, cx, cy, scale)
+        if (gate.discontinuity) {
+            engine.reset()
+            fingers.reset()
+        }
         if (!settings.handSleep) engine.wake()
+        val mask = if (valid && scale >= .050f) fingers.classify(xs, ys, scale) else -1
         val command = if (accepted) {
             engine.update(now, xs[8], ys[8], cx, cy, scale, distance(4, 8) / scale,
-                fingers(scale), mode == Mode.CURSOR, settings.invertX, settings.smoothing,
-                settings.handSleep, settings.sensitivity, settings.cooldownMs)
+                mask, mode == Mode.CURSOR, settings.invertX, settings.smoothing,
+                settings.handSleep, settings.sensitivity, settings.cooldownMs,
+                settings.fistBack, settings.threeHome, settings.twoScroll)
         } else {
-            engine.reset(keepLatch = now - GestureEventBus.pointer.seen <= 180L)
+            engine.interrupt()
             null
         }
         if (accepted && (mode == Mode.CURSOR || engine.hold != Hold.NONE ||
@@ -196,10 +213,11 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
             val pointer = GestureEventBus.pointer
             pointer.publish(engine.x, engine.y, Hold.NONE, 0f, pointer.seen)
         }
-        if (state.handDetected != accepted || state.mode != mode || state.fps != fps ||
-            state.delegate != delegate.name || state.sleeping != engine.sleeping || command != null) {
+        val pose = engine.pose.label
+        if (state.handDetected != gate.tracking || state.mode != mode || state.detectedPose != pose ||
+            state.sleeping != engine.sleeping || command != null) {
             GestureEventBus.state.update {
-                it.copy(mode = mode, delegate = delegate.name, handDetected = accepted, fps = fps,
+                it.copy(mode = mode, handDetected = gate.tracking, detectedPose = pose,
                     sleeping = engine.sleeping, lastGesture = command ?: it.lastGesture)
             }
         }
@@ -208,7 +226,12 @@ class HandGestureAnalyzer(context: Context, private val failure: (Exception) -> 
         }
     }
 
-    @Synchronized fun disable() { closed = true }
+    @Synchronized fun disable() {
+        closed = true
+        main.removeCallbacks(watchdog)
+        main.removeCallbacks(report)
+        slot.clear()
+    }
 
     override fun close() {
         disable()
